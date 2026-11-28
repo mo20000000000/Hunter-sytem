@@ -133,6 +133,24 @@ function weekItems(ws,isCur){
  });
  return items;
 }
+/* الأسبوع اللي خلص بيتثبّت نتيجته: تغيير الإعدادات أو العادات أو الجداول بعد كده ميغيّرش الليفل، بس تعديل تسجيل الأيام نفسها بيعيد حساب الأسبوع ده */
+function weekSig(ws){
+ const keys=[],J=state.j||{},out=[];for(let i=0;i<7;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);keys.push(fd(d))}
+ const add=(n,o)=>{if(o)keys.forEach(k=>{if(o[k])out.push(n+k+JSON.stringify(o[k]))})};
+ add('w',state.history);add('az',J.az&&J.az.c);add('du',J.duc);add('c',state.habits&&state.habits.calories);
+ (J.habits||[]).forEach(h=>add('h'+h.id,h.days));(J.focus||[]).forEach(f=>add('f'+f.id,f.days));
+ return out.join('|');
+}
+function lvlSetLevel(x){
+ const n=Math.round(+x),L=lvlInfo();
+ if(!(n>=1&&n<=MAXLVL)||n===L.level)return;
+ state.j.lvlStart={level:n,from:fd(wkStart(new Date()))};state.lastLvl=n;lvlInfo();
+}
+function lvlRebuild(){
+ if(!confirm('هيتعاد حساب كل الأسابيع اللي فاتت بإعدادات الليفل الحالية. متأكد؟'))return;
+ state.j.lvlL={};save();const L=lvlInfo();save();try{renderToday()}catch(e){}
+ alert('الليفل بعد إعادة الحساب: '+L.level);
+}
 function lvlInfo(){
  const all=Object.keys(state.history||{}).filter(k=>state.history[k]);
  ((state.j&&state.j.habits)||[]).forEach(h=>Object.keys(h.days||{}).forEach(k=>{if(h.days[k])all.push(k)}));
@@ -140,9 +158,16 @@ function lvlInfo(){
  if(all.length){
   const ws=wkStart(new Date(all[0]+'T12:00:00'));
   if(fd(ws)!==all[0])ws.setDate(ws.getDate()+7); /* أول أسبوع ناقص مش بيتحسب */
-  for(;ws<cur;ws.setDate(ws.getDate()+7)){const it=weekItems(ws,false);if(it.length&&it.every(i=>i.cnt>=i.need))passed++}
+  const J=state.j;let chg=false;if(J&&!J.lvlL)J.lvlL={};
+  for(;ws<cur;ws.setDate(ws.getDate()+7)){
+   if(!J){const it=weekItems(ws,false);if(it.length&&it.every(i=>i.cnt>=i.need))passed++;continue}
+   if(J.lvlStart&&fd(ws)<J.lvlStart.from)continue;
+   const key=fd(ws),sg=weekSig(ws),e=J.lvlL[key];let r;
+   if(e&&e.s===sg)r=e.r;else{const it=weekItems(ws,false);r=(it.length&&it.every(i=>i.cnt>=i.need))?1:0;J.lvlL[key]={r,s:sg};chg=true}
+   passed+=r}
+  if(chg)save();
  }
- const level=Math.min(MAXLVL,1+passed),r=rankOf(level),items=weekItems(cur,true),left=7-((new Date().getDay()-WEEK_START+7)%7);
+ const level=Math.min(MAXLVL,((state.j&&state.j.lvlStart&&state.j.lvlStart.level)||1)+passed),r=rankOf(level),items=weekItems(cur,true),left=7-((new Date().getDay()-WEEK_START+7)%7);
  const tot=items.reduce((a,i)=>a+i.need,0),got=items.reduce((a,i)=>a+Math.min(i.cnt,i.need),0);
  items.forEach(i=>{i.ok=i.cnt>=i.need;i.lost=!i.ok&&i.cnt+left<i.need});
  state.level=level;
@@ -574,7 +599,7 @@ function todayChecklistHTML(items){
  return `<div class="fl mt-3">عناصر كارت «النهارده» في الرئيسية (علّم اللي يظهر، غيّر الاسم، ورتّبهم بالأسهم)</div><div id="tdl">${items.map(it=>rowHTML(it,todayOn(it))).join('')}</div>`;
 }
 function lvlChecklistHTML(items){
- return `<div class="fl mt-3">🏆 العناصر اللي بتدخل في حساب الليفل (علّم اللي يتحسب، غيّر الاسم، ورتّبهم بالأسهم)</div><div class="text-[11px] text-gray-500">الرقم الصغير قدام كل عنصر هو أقل عدد أيام للعنصر ده لوحده (فاضي = الرقم العام اللي تحت). تغيير القايمة بيعيد حساب الليفل من تاريخك القديم. الترتيب بس مبيأثرش على الحساب.</div><div id="ldl">${items.map(it=>rowHTML(it,lvlOn(it),`<input type="number" data-min="1" inputmode="numeric" min="1" max="7" placeholder="${minDays()}" value="${(lvlEnt()&&lvlEnt().o&&lvlEnt().o[it.id])||''}" class="fi" style="width:46px;margin:0;padding:5px 2px;text-align:center">`)).join('')}</div>`;
+ return `<div class="fl mt-3">🏆 العناصر اللي بتدخل في حساب الليفل (علّم اللي يتحسب، غيّر الاسم، ورتّبهم بالأسهم)</div><div class="text-[11px] text-gray-500">الرقم الصغير قدام كل عنصر هو أقل عدد أيام للعنصر ده لوحده (فاضي = الرقم العام اللي تحت). تغيير القايمة بيعيد حساب الليفل من تاريخك القديم. الترتيب بس مبيأثرش على الحساب.</div><div id="ldl">${items.map(it=>rowHTML(it,lvlOn(it),`<input type="number" data-min="1" inputmode="numeric" min="1" max="7" placeholder="${minDays()}" value="${(lvlEnt()&&lvlEnt().o&&lvlEnt().o[it.id])||''}" class="fi" style="width:46px;margin:0;padding:5px 2px;text-align:center">`)).join('')}<button type="button" onclick="lvlRebuild()" class="w-full mt-3 py-2 rounded-xl border border-amber-500/60 text-amber-300 font-bold text-xs">🔄 إعادة حساب الليفل من التاريخ</button><div class="text-[10px] text-gray-500 mt-1">الأسابيع اللي خلصت نتيجتها ثابتة ومبتتغيرش لما تغيّر العادات أو الإعدادات. استخدم الزرار ده لو عايز تعيد حسابها بالإعدادات الحالية.</div></div>`;
 }
 function lvlSave(items,min){const J=state.j,R=readRows('#ldl');R.forEach(r=>{J.lvlOn[r.id]=r.on});J.lOrd=R.map(r=>r.id);saveNames(R,'lNm');const m=Math.round(+min),o={};R.forEach(r=>{const n=Math.round(+r.min);if(r.min!==''&&r.min!==undefined&&n>=1&&n<=7)o[r.id]=n});if(m>=1&&m<=7){const old=minDays(),oo=(lvlEnt()&&lvlEnt().o)||{},sg=x=>Object.keys(x).sort().map(k=>k+':'+x[k]).join(','),ck=fd(wkStart(new Date()));if(!J.lvlMinH||!J.lvlMinH.length)J.lvlMinH=[{from:'0000-00-00',v:old}];if(m!==old||sg(o)!==sg(oo)){J.lvlMinH=J.lvlMinH.filter(e=>e.from<ck);J.lvlMinH.push({from:ck,v:m,o})}J.lvlMin=m}lvlInfo()}
 function todaySave(items){const J=state.j,R=readRows('#tdl');R.forEach(r=>{J.tOn[r.id]=r.on});J.tOrd=R.map(r=>r.id);saveNames(R,'tNm')}
@@ -582,11 +607,11 @@ function jTile(tile,lbl){jEnsure();const d=new Date(),t=fd(d),du=state.j.habits.
 function jSettings(){
  jEnsure();const J=state.j,ord=J.order.slice(),nm={},tItems=todayItems(),lItems=lvlList();
  const drawOrd=()=>{$('ord').innerHTML=ord.map((k,i)=>`<div class="flex items-center gap-2 my-1"><span class="flex-1 text-xs text-gray-200">${esc(($('f_n'+k)&&$('f_n'+k).value.trim())||J.names[k])}</span><button type="button" data-o="${i}" ${i?'':'disabled'} class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs disabled:opacity-35">↑</button><button type="button" data-o="${i}" data-d="1" ${i<ord.length-1?'':'disabled'} class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs disabled:opacity-35">↓</button></div>`).join('')};
- jForm({inline:true,title:'⚙️ الإعدادات',fields:[{id:'app',label:'اسم التطبيق (اللي فوق في الهيدر)',type:'text',value:J.app},{id:'user',label:'اسمك (بيظهر تحت اسم التطبيق)',type:'text',value:J.user},{id:'hf',label:'خط الهيدر (اسم التطبيق واسمك)',type:'sel',value:J.hf,opts:HFONTS},{id:'hs',label:'حجم الهيدر (اسمك بيتظبط تلقائي بنسبة الحجم)',type:'sel',value:String(J.hs),opts:HSIZES},{id:'lmin',label:'أقل عدد أيام في الأسبوع لكل عنصر في الليفل (١ إلى ٧). العنصر اللي ليه رقم لوحده فوق بياخد رقمه',type:'num',value:minDays()},{id:'slogan',label:'الآية / الكلام الأول (فاضي = بدون)',type:'area',rows:2,value:J.slogan||''},{id:'slogan2',label:'الآية / الكلام التاني (فاضي = بدون)',type:'area',rows:2,value:J.slogan2||''}].concat(Object.keys(JNAMES).map(k=>({id:'n'+k,label:'اسم قسم: '+JNAMES[k],type:'text',value:J.names[k]}))),
+ jForm({inline:true,title:'⚙️ الإعدادات',fields:[{id:'app',label:'اسم التطبيق (اللي فوق في الهيدر)',type:'text',value:J.app},{id:'user',label:'اسمك (بيظهر تحت اسم التطبيق)',type:'text',value:J.user},{id:'hf',label:'خط الهيدر (اسم التطبيق واسمك)',type:'sel',value:J.hf,opts:HFONTS},{id:'hs',label:'حجم الهيدر (اسمك بيتظبط تلقائي بنسبة الحجم)',type:'sel',value:String(J.hs),opts:HSIZES},{id:'lmin',label:'أقل عدد أيام في الأسبوع لكل عنصر في الليفل (١ إلى ٧). العنصر اللي ليه رقم لوحده فوق بياخد رقمه',type:'num',value:minDays()},{id:'llvl',label:'الليفل الحالي (لو الحساب غلط عدّله هنا وهيكمل منه الأسابيع الجاية)',type:'num',value:lvlInfo().level},{id:'slogan',label:'الآية / الكلام الأول (فاضي = بدون)',type:'area',rows:2,value:J.slogan||''},{id:'slogan2',label:'الآية / الكلام التاني (فاضي = بدون)',type:'area',rows:2,value:J.slogan2||''}].concat(Object.keys(JNAMES).map(k=>({id:'n'+k,label:'اسم قسم: '+JNAMES[k],type:'text',value:J.names[k]}))),
  html:`<div class="fl">ترتيب الأقسام في الرئيسية (الأول في الأعلى)</div><div id="ord"></div>${todayChecklistHTML(tItems)}${lvlChecklistHTML(lItems)}<div class="fl mt-3">نسخة احتياطية وتيليجرام</div>`,
  extra:[{id:'tg',label:'تيليجرام',fn:()=>{jClose();jTgForm()}},{id:'exp',label:'تصدير',fn:()=>exportData()},{id:'imp',label:'استيراد',fn:()=>$('import-file').click()}],
  init(){drawOrd();$('ord').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.o,j=b.dataset.d?i+1:i-1;[ord[i],ord[j]]=[ord[j],ord[i]];drawOrd()};Object.keys(JNAMES).forEach(k=>{$('f_n'+k).oninput=drawOrd})},
- ok:v=>{Object.keys(JNAMES).forEach(k=>{J.names[k]=v['n'+k]||JNAMES[k]});J.order=ord;todaySave(tItems);lvlSave(lItems,v.lmin);J.user=v.user||J.user;J.app=v.app||APPDEF;J.hf=v.hf||'Amiri';J.hs=+v.hs||32;J.slogan=v.slogan;J.slogan2=v.slogan2;save();renderHome();renderToday()}});
+ ok:v=>{Object.keys(JNAMES).forEach(k=>{J.names[k]=v['n'+k]||JNAMES[k]});J.order=ord;todaySave(tItems);lvlSave(lItems,v.lmin);lvlSetLevel(v.llvl);J.user=v.user||J.user;J.app=v.app||APPDEF;J.hf=v.hf||'Amiri';J.hs=+v.hs||32;J.slogan=v.slogan;J.slogan2=v.slogan2;save();renderHome();renderToday()}});
 }
 
 /* --- العادات --- */
@@ -1094,7 +1119,7 @@ function importData(e){
    for(const id in (j.media||{}))await mPut(id,d2b(j.media[id].d));
    if(mine){
     jEnsure();const J=state.j,o=data.order||[];
-    ['groups','habits','focus','blocks','pt','ptc','ptd','rec','sleep','az','du','duc','tOn','lvlOn','lvlMin','lvlMinH','tOrd','lOrd','tNm','lNm','jr','esc','bl','filter','user','app','hf','hs','slogan','slogan2','notes','wr','pr'].forEach(k=>{if(data[k]!==undefined)J[k]=data[k]});
+    ['groups','habits','focus','blocks','pt','ptc','ptd','rec','sleep','az','du','duc','tOn','lvlOn','lvlMin','lvlMinH','lvlL','lvlStart','tOrd','lOrd','tNm','lNm','jr','esc','bl','filter','user','app','hf','hs','slogan','slogan2','notes','wr','pr'].forEach(k=>{if(data[k]!==undefined)J[k]=data[k]});
     if(data.names)['h','p','r','j'].forEach(k=>{if(data.names[k])J.names[k]=data.names[k]});
     J.order=['w','c'].concat(o.filter(k=>'hpjrnk'.includes(k)));
     if(data.tg){if(data.tg.token&&!tgTok())localStorage.setItem('tg_token',data.tg.token);if(data.tg.chat&&!tgChat())localStorage.setItem('tg_chat',data.tg.chat);J.tgAuto=!!data.tg.auto}
@@ -1122,7 +1147,7 @@ renderBackupStatus();autoBackup();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoBackup()});
 
 /* --- تحديث تلقائي: لو فيه نسخة أحدث على السيرفر يتحمّل لوحده (البيانات محفوظة ومش بتتأثر) --- */
-const APP_BUILD='2026-11-25-4';
+const APP_BUILD='2026-11-25-6';
 (function(){
  let busy=false;
  async function chkUpdate(){
