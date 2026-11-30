@@ -39,10 +39,9 @@ dialog::backdrop{background:rgba(0,0,0,.65)}
 
 <section id="view-workouts" class="hidden space-y-4">
 <div class="cb p-5 rounded-2xl neon space-y-3">
-<div class="flex items-center justify-between"><div><p id="hunter-rank-level" class="text-sm"></p></div>
+<div class="flex items-center justify-between"><div class="text-sm font-bold text-cyan-300">🏋️ التمرين</div>
 <div class="text-left"><span class="text-[10px] text-gray-400 block">TIME LEFT</span><span id="countdown" class="text-xs font-bold text-cyan-400 font-mono">00:00:00</span></div></div>
-<div class="pt-3 border-t border-gray-800 space-y-1.5"><div class="flex justify-between text-xs"><span class="text-gray-300">تقدّم المستوى</span><span id="weekly-status-text" class="text-gray-400"></span></div>
-<div class="w-full bg-gray-800 rounded-full h-2 overflow-hidden"><div id="streak-bar" class="bg-cyan-400 h-2 transition-all" style="width:0%"></div></div></div></div>
+</div>
 
 <div class="cb p-4 rounded-2xl border border-orange-500/40 flex items-center justify-between">
 <div><div class="text-[10px] text-gray-400">⏱ وقت التمرين</div><div id="wt-display" class="text-2xl font-bold text-orange-400 font-mono">00:00:00</div><div id="wt-info" class="text-[10px] text-gray-400 mt-0.5"></div></div>
@@ -89,22 +88,15 @@ const K="hunter_ultimate_v7";
 const fd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const today=()=>fd(new Date());
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-/* ===== نظام الليفل الأسبوعي (1-100) ===== */
-const RANK_TABLE=[["E",1,"#9ca3af"],["D",15,"#4ade80"],["C",30,"#38bdf8"],["B",45,"#a78bfa"],["A",60,"#fb923c"],["S",75,"#f87171"],["S+",85,"#f472b6"],["SS",95,"#facc15"]];
-const MAXLVL=100,WEEK_START=6; /* 6 = السبت بداية الأسبوع (0 أحد ... 6 سبت) */
-const lvlEnt=ws=>{const h=(state.j||{}).lvlMinH,k=fd(ws||wkStart(new Date()));if(!Array.isArray(h)||!h.length)return null;let e=h[0];h.forEach(x=>{if(x.from<=k)e=x});return e};
-const minDays=ws=>{const e=lvlEnt(ws),v=e?e.v:Math.round(+(state.j||{}).lvlMin);return v>=1&&v<=7?v:5};
-const itemMin=(id,ws)=>{const e=lvlEnt(ws),n=e&&e.o&&e.o[id];return n>=1&&n<=7?n:minDays(ws)};
-const rankOf=l=>{let r=RANK_TABLE[0];RANK_TABLE.forEach(x=>{if(l>=x[1])r=x});return r};
+const WEEK_START=6; /* 6 = السبت بداية الأسبوع (0 أحد ... 6 سبت) */
 const wkStart=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate(),12);x.setDate(x.getDate()-((x.getDay()-WEEK_START+7)%7));return x};
-/* العناصر اللي ممكن تدخل في حساب الليفل */
-function lvlList(){
+/* العناصر اللي بتتتبع في المراجعة الأسبوعية */
+function trackList(){
  const J=state.j||{},L=[{id:'w',label:'🏋️ التمرين',def:true},{id:'c',label:'🥗 السعرات (في حدود الهدف)',def:false},{id:'az',label:'📿 الأذكار (كلها)',def:false},{id:'du',label:'🤲 الأدعية (كلها)',def:false}];
  (J.habits||[]).forEach(h=>L.push({id:'h:'+h.id,label:'✅ '+h.name,def:true,h}));
  (J.focus||[]).forEach(f=>L.push({id:'f:'+f.id,label:'🎯 '+f.name,def:false,f}));
- return lblApply(sortBy(L,J.lOrd),J.lNm);
+ return lblApply(sortBy(L,J.tOrd),J.tNm);
 }
-const lvlOn=it=>{const v=state.j&&state.j.lvlOn&&state.j.lvlOn[it.id];return v!==undefined?v:it.def};
 const firstKey=o=>Object.keys(o||{}).filter(k=>o[k]&&(typeof o[k]!=='object'||Object.keys(o[k]).length)).sort()[0];
 function dayDone(id,k){
  const J=state.j;
@@ -114,72 +106,8 @@ function dayDone(id,k){
  if(id==='c'){const tc=dayTotals(k).c,g=state.habits.calGoal||0;return g?(tc>=g*.9&&tc<=g*1.1):tc>0}
  return false;
 }
-function weekItems(ws,isCur){
- const days=[];for(let i=0;i<7;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);days.push(d)}
- const keys=days.map(fd),end=keys[6],items=[],J=state.j||{},MD=minDays(ws);
- lvlList().forEach(it=>{
-  if(!lvlOn(it))return;
-  if(it.h||it.f){
-   const o=it.h||it.f,dd=o.days||{},first=firstKey(dd);
-   if(!isCur&&(!first||first>end))return;
-   const need=it.h?Math.min(itemMin(it.id,ws),days.filter(d=>jSched(o,d)).length):itemMin(it.id,ws);if(!need)return;
-   items.push({name:it.label,icon:'',cnt:keys.filter(k=>dd[k]).length,need});
-  }else{
-   let first=null;
-   if(it.id==='w')first=firstKey(state.history);else if(it.id==='az')first=firstKey(J.az&&J.az.c);else if(it.id==='du')first=firstKey(J.duc);else first=firstKey(state.habits.calories);
-   if(!isCur&&(!first||first>end))return;
-   items.push({name:it.label,icon:'',cnt:keys.filter(k=>dayDone(it.id,k)).length,need:itemMin(it.id,ws)});
-  }
- });
- return items;
-}
-/* الأسبوع اللي خلص بيتثبّت نتيجته: تغيير الإعدادات أو العادات أو الجداول بعد كده ميغيّرش الليفل، بس تعديل تسجيل الأيام نفسها بيعيد حساب الأسبوع ده */
-function weekSig(ws){
- const keys=[],J=state.j||{},out=[];for(let i=0;i<7;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);keys.push(fd(d))}
- const add=(n,o)=>{if(o)keys.forEach(k=>{if(o[k])out.push(n+k+JSON.stringify(o[k]))})};
- add('w',state.history);add('az',J.az&&J.az.c);add('du',J.duc);add('c',state.habits&&state.habits.calories);
- (J.habits||[]).forEach(h=>add('h'+h.id,h.days));(J.focus||[]).forEach(f=>add('f'+f.id,f.days));
- return out.join('|');
-}
-function lvlSetLevel(x){
- const n=Math.round(+x),L=lvlInfo();
- if(!(n>=1&&n<=MAXLVL)||n===L.level)return;
- state.j.lvlStart={level:n,from:fd(wkStart(new Date()))};state.lastLvl=n;lvlInfo();
-}
-function lvlRebuild(){
- if(!confirm('هيتعاد حساب كل الأسابيع اللي فاتت بإعدادات الليفل الحالية. متأكد؟'))return;
- state.j.lvlL={};save();const L=lvlInfo();save();try{renderToday()}catch(e){}
- alert('الليفل بعد إعادة الحساب: '+L.level);
-}
-function lvlInfo(){
- const all=Object.keys(state.history||{}).filter(k=>state.history[k]);
- ((state.j&&state.j.habits)||[]).forEach(h=>Object.keys(h.days||{}).forEach(k=>{if(h.days[k])all.push(k)}));
- all.sort();const cur=wkStart(new Date());let passed=0;
- if(all.length){
-  const ws=wkStart(new Date(all[0]+'T12:00:00'));
-  if(fd(ws)!==all[0])ws.setDate(ws.getDate()+7); /* أول أسبوع ناقص مش بيتحسب */
-  const J=state.j;let chg=false;if(J&&!J.lvlL)J.lvlL={};
-  for(;ws<cur;ws.setDate(ws.getDate()+7)){
-   if(!J){const it=weekItems(ws,false);if(it.length&&it.every(i=>i.cnt>=i.need))passed++;continue}
-   if(J.lvlStart&&fd(ws)<J.lvlStart.from)continue;
-   const key=fd(ws),sg=weekSig(ws),e=J.lvlL[key];let r;
-   if(e&&e.s===sg)r=e.r;else{const it=weekItems(ws,false);r=(it.length&&it.every(i=>i.cnt>=i.need))?1:0;J.lvlL[key]={r,s:sg};chg=true}
-   passed+=r}
-  if(chg)save();
- }
- const level=Math.min(MAXLVL,((state.j&&state.j.lvlStart&&state.j.lvlStart.level)||1)+passed),r=rankOf(level),items=weekItems(cur,true),left=7-((new Date().getDay()-WEEK_START+7)%7);
- const tot=items.reduce((a,i)=>a+i.need,0),got=items.reduce((a,i)=>a+Math.min(i.cnt,i.need),0);
- items.forEach(i=>{i.ok=i.cnt>=i.need;i.lost=!i.ok&&i.cnt+left<i.need});
- state.level=level;
- return{level,rank:r[0],color:r[2],passed,items,pct:tot?Math.round(got/tot*100):0,ok:items.length>0&&items.every(i=>i.ok),lost:items.some(i=>i.lost),left};
-}
-function lvlCardHTML(){
- const L=lvlInfo(),nx=L.level>=MAXLVL?'MAX':`الليفل ${L.level+1}`;
- const stat=L.ok?'<span class="text-emerald-300 font-bold">الأسبوع مكتمل ✅</span>':L.lost?'<span class="text-red-400">الأسبوع ده مش هيزوّد ليفل</span>':`باقي ${L.left} يوم`;
- return `<div class="rounded-xl border border-gray-800 bg-gray-900/40 p-3 space-y-2"><div class="flex justify-between items-center"><div><div class="text-[10px] text-gray-400">🏆 الرنك</div><div class="text-xl font-bold" style="color:${L.color}">${L.rank}-RANK</div></div><div class="text-left"><div class="text-[10px] text-gray-400">الليفل</div><div class="text-xl font-bold" style="color:${L.color}">${L.level}<span class="text-xs text-gray-500"> / ${MAXLVL}</span></div></div></div><div class="w-full bg-gray-800 h-1.5 rounded-full overflow-hidden"><div class="h-1.5 transition-all" style="width:${L.pct}%;background:${L.ok?'#34d399':L.color}"></div></div><div class="text-[10px] text-gray-400 text-center">${stat} • للوصول لـ ${nx}</div></div>`;
-}
 let calDay=today(),wY=new Date().getFullYear(),wM=new Date().getMonth(),busy=false;
-let state={name:"Mostafa Abdelrahman",level:1,streak:0,lastActiveDate:today(),activeRoutine:"day1",history:{},questHistory:{},
+let state={name:"Mostafa Abdelrahman",streak:0,lastActiveDate:today(),activeRoutine:"day1",history:{},questHistory:{},
 routines:{day1:[{id:101,name:"Push-ups",current:0,target:100},{id:102,name:"Sit-ups",current:0,target:100},{id:103,name:"Squats",current:0,target:100}],
 day2:[{id:201,name:"Pull-ups",current:0,target:30},{id:202,name:"Plank (sec)",current:0,target:120},{id:203,name:"Lunges",current:0,target:60}]},
 habits:{calories:{},calGoal:0}};
@@ -189,9 +117,9 @@ function load(){
  if(s)try{state=Object.assign(state,JSON.parse(s))}catch(e){}
  state.habits=state.habits||{};state.habits.calories=state.habits.calories||{};
  state.history=state.history||{};state.questHistory=state.questHistory||{};
- Object.keys(state.history).forEach(k=>{if(state.history[k]==='rest')delete state.history[k]});delete state.penaltyActive;delete state.penaltyText;
+ Object.keys(state.history).forEach(k=>{if(state.history[k]==='rest')delete state.history[k]});delete state.penaltyActive;delete state.penaltyText;delete state.level;delete state.lastLvl;if(state.j)['lvlOn','lvlMin','lvlMinH','lvlL','lvlStart','lOrd','lNm'].forEach(k=>delete state.j[k]);
  jEnsure();transition();recalc();renderAll();
- const _li=lvlInfo();if(state.lastLvl==null)state.lastLvl=_li.level;else if(_li.level>state.lastLvl){state.lastLvl=_li.level;setTimeout(()=>toast(`🔥 LEVEL UP! بقيت ${_li.rank}-RANK • LEVEL ${_li.level}`),400)}else state.lastLvl=_li.level;save();
+ save();
 }
 function renderAll(){renderHome();renderWorkouts();renderCal();renderToday()}
 function fx(e,t){if(navigator.vibrate)navigator.vibrate(30);const r=e&&e.target&&e.target.getBoundingClientRect?e.target.getBoundingClientRect():{left:innerWidth/2,top:innerHeight/2,width:0};const el=document.createElement('div');el.className='fx';el.textContent=t||'✨';el.style.left=(r.left+r.width/2)+'px';el.style.top=r.top+'px';document.body.appendChild(el);setTimeout(()=>el.remove(),950)}
@@ -212,7 +140,7 @@ function recalc(){
  if(state.history[fd(d)])n++;
  d.setDate(d.getDate()-1);
  while(state.history[fd(d)]){n++;d.setDate(d.getDate()-1)}
- state.streak=n;lvlInfo();
+ state.streak=n;
 }
 function switchRoutine(r){state.activeRoutine=r;save();renderWorkouts()}
 
@@ -260,10 +188,7 @@ function delSet(id,i){const q=findQuest(id);if(!q||!q.sets||!q.sets[i])return;if
 function weekAvg(id){let t=0,n=0;const now=new Date();for(let i=0;i<7;i++){const d=new Date();d.setDate(now.getDate()-i);const r=(state.questHistory[fd(d)]||{})[id]||0;if(r>0){t+=r;n++}}return{avg:n?(t/n).toFixed(1):"0",days:n}}
 function renderWorkouts(){
  renderHeader();
- const LI=lvlInfo();$('hunter-rank-level').innerHTML=`<span style="color:${LI.color};font-weight:700">${LI.rank}-RANK | LEVEL ${LI.level}</span>`;
- $('streak-bar').style.width=LI.pct+'%';
  const k=today(),done=isDone(k);
- $('weekly-status-text').innerHTML=`التزام الأسبوع ${LI.pct}% (للترقية)`;
  const on="px-3.5 py-2 rounded-xl text-xs font-bold border border-cyan-400 bg-cyan-950 text-cyan-400",off="px-3.5 py-2 rounded-xl text-xs font-bold border border-gray-800 bg-gray-900 text-gray-400";
  $('tab-day1').className=state.activeRoutine==='day1'?on:off;$('tab-day2').className=state.activeRoutine==='day1'?off:on;
  renderCalendar();renderWT();
@@ -457,7 +382,6 @@ function renderToday(){
   else if(builders[it.id])tiles.push(builders[it.id](esc(it.label)));
  });
  box.innerHTML=`<div class="flex justify-between items-center"><h3 class="text-sm font-bold text-cyan-300">📍 النهارده</h3><span class="text-[10px] text-gray-400 text-left leading-5">${dateHG(now)}</span></div>
- ${lvlCardHTML()}
  <div class="grid grid-cols-2 gap-2">${tiles.join('')}</div>
  `;
 }
@@ -526,7 +450,7 @@ function jEnsure(){
  J.user=J.user||'مصطفى';J.app=J.app||APPDEF;J.hf=J.hf||'Amiri';J.hs=J.hs||32;if(J.slogan===undefined)J.slogan=SLG;if(J.slogan2===undefined)J.slogan2=SLG2;
  if(!J.az){fresh=true;J.az={items:[['سبحان الله وبحمده',100],['أستغفر الله وأتوب إليه',100],['لا حول ولا قوة إلا بالله',33],['لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير',10],['اللهم صلِّ وسلِّم على نبينا محمد',10]].map(x=>({id:uid(),t:x[0],n:x[1]})),c:{}}}
  if(!J.du){fresh=true;J.du=[['ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار','البقرة ٢٠١'],['ربنا ظلمنا أنفسنا وإن لم تغفر لنا وترحمنا لنكونن من الخاسرين','الأعراف ٢٣'],['رب اغفر لي وتب علي إنك أنت التواب الرحيم','أبو داود والترمذي'],['يا مقلب القلوب ثبت قلبي على دينك','الترمذي'],['اللهم إنك عفو تحب العفو فاعف عني','الترمذي'],['اللهم إني أسألك العفو والعافية في ديني ودنياي وأهلي ومالي','أبو داود'],['اللهم إني أعوذ بك من الهم والحزن، والعجز والكسل، والبخل والجبن، وضلع الدين وغلبة الرجال','البخاري'],['حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم','التوبة ١٢٩']].map(x=>({id:uid(),t:x[0],s:x[1]}))}
- J.duc=J.duc||{};J.tOn=J.tOn||{};J.lvlOn=J.lvlOn||{};J.tOrd=J.tOrd||[];J.lOrd=J.lOrd||[];J.jr=J.jr||[];J.esc=J.esc||[];J.bl=J.bl||[];
+ J.duc=J.duc||{};J.tOn=J.tOn||{};J.tOrd=J.tOrd||[];J.jr=J.jr||[];J.esc=J.esc||[];J.bl=J.bl||[];
  if(fresh)save();
 }
 
@@ -598,42 +522,23 @@ function homeTog(kind,id){
 function todayChecklistHTML(items){
  return `<div class="fl mt-3">عناصر كارت «النهارده» في الرئيسية (علّم اللي يظهر، غيّر الاسم، ورتّبهم بالأسهم)</div><div id="tdl">${items.map(it=>rowHTML(it,todayOn(it))).join('')}</div>`;
 }
-function lvlChecklistHTML(items){
- return `<div class="fl mt-3">🏆 العناصر اللي بتدخل في حساب الليفل (علّم اللي يتحسب، غيّر الاسم، ورتّبهم بالأسهم)</div><div class="text-[11px] text-gray-500">الرقم الصغير قدام كل عنصر هو أقل عدد أيام للعنصر ده لوحده (فاضي = الرقم العام اللي تحت). تغيير القايمة بيعيد حساب الليفل من تاريخك القديم. الترتيب بس مبيأثرش على الحساب.</div><div id="ldl">${items.map(it=>rowHTML(it,lvlOn(it),`<input type="number" data-min="1" inputmode="numeric" min="1" max="7" placeholder="${minDays()}" value="${(lvlEnt()&&lvlEnt().o&&lvlEnt().o[it.id])||''}" class="fi" style="width:46px;margin:0;padding:5px 2px;text-align:center">`)).join('')}<button type="button" onclick="lvlRebuild()" class="w-full mt-3 py-2 rounded-xl border border-amber-500/60 text-amber-300 font-bold text-xs">🔄 إعادة حساب الليفل من التاريخ</button><div class="text-[10px] text-gray-500 mt-1">الأسابيع اللي خلصت نتيجتها ثابتة ومبتتغيرش لما تغيّر العادات أو الإعدادات. استخدم الزرار ده لو عايز تعيد حسابها بالإعدادات الحالية.</div></div>`;
-}
-function lvlSave(items,min){const J=state.j,R=readRows('#ldl');R.forEach(r=>{J.lvlOn[r.id]=r.on});J.lOrd=R.map(r=>r.id);saveNames(R,'lNm');lvlMinSave(R,min)}
-function lvlMinSave(R,min){const J=state.j;const m=Math.round(+min),o={};R.forEach(r=>{const n=Math.round(+r.min);if(r.min!==''&&r.min!==undefined&&n>=1&&n<=7)o[r.id]=n});if(m>=1&&m<=7){const old=minDays(),oo=(lvlEnt()&&lvlEnt().o)||{},sg=x=>Object.keys(x).sort().map(k=>k+':'+x[k]).join(','),ck=fd(wkStart(new Date()));if(!J.lvlMinH||!J.lvlMinH.length)J.lvlMinH=[{from:'0000-00-00',v:old}];if(m!==old||sg(o)!==sg(oo)){J.lvlMinH=J.lvlMinH.filter(e=>e.from<ck);J.lvlMinH.push({from:ck,v:m,o})}J.lvlMin=m}lvlInfo()}
-function unifiedHTML(tItems,lItems){
- const lm={};lItems.forEach(it=>{lm[it.id]=it});
- const num=(it)=>`<input type="number" data-min="1" inputmode="numeric" min="1" max="7" placeholder="${minDays()}" value="${(lvlEnt()&&lvlEnt().o&&lvlEnt().o[it.id])||''}" class="fi" style="width:44px;margin:0;padding:4px 2px;text-align:center">`;
- const row=it=>{const l=lm[it.id];return `<div data-row="1" data-id="${esc(it.id)}" data-def="${esc(it.defLabel||it.label)}" class="py-2 border-b border-gray-800/60"><div class="flex items-center gap-1.5"><input type="text" class="fi" value="${esc(it.label)}" style="margin:0;flex:1;min-width:0;padding:5px 8px"><button type="button" onclick="mvRow(this,-1)" class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs">↑</button><button type="button" onclick="mvRow(this,1)" class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs">↓</button></div><div class="flex items-center gap-3 mt-1.5 text-[11px] text-gray-300"><label class="flex items-center gap-1"><input type="checkbox" data-t="1" ${todayOn(it)?'checked':''} style="width:auto;margin:0"> 👁 النهارده</label>${l?`<label class="flex items-center gap-1"><input type="checkbox" data-l="1" ${lvlOn(l)?'checked':''} style="width:auto;margin:0"> 🏆 ليفل</label><span class="flex items-center gap-1 mr-auto">أيام ${num(l)}</span>`:''}</div></div>`};
- return `<div class="fl mt-3">📋 عناصر الرئيسية والليفل</div><div class="text-[11px] text-gray-500">👁 يظهر في كارت «النهارده» • 🏆 يتحسب في الليفل • «أيام» = أقل عدد أيام للعنصر ده لوحده (فاضي = الرقم العام). الاسم والترتيب بيتطبقوا على الاتنين.</div><div id="udl">${tItems.map(row).join('')}</div><button type="button" onclick="lvlRebuild()" class="w-full mt-3 py-2 rounded-xl border border-amber-500/60 text-amber-300 font-bold text-xs">🔄 إعادة حساب الليفل من التاريخ</button><div class="text-[10px] text-gray-500 mt-1">الأسابيع اللي خلصت نتيجتها ثابتة ولا بتتغير لما تغيّر الإعدادات. الزرار ده بيعيد حسابها بالإعدادات الحالية.</div>`;
-}
-function unifiedSave(min){
- const J=state.j,R=[...document.querySelectorAll('#udl [data-row]')].map(r=>({id:r.dataset.id,name:r.querySelector('input[type=text]').value.trim(),def:r.dataset.def,t:r.querySelector('input[data-t]').checked,hasL:!!r.querySelector('input[data-l]'),l:!!(r.querySelector('input[data-l]')||{}).checked,min:(r.querySelector('input[data-min]')||{}).value}));
- J.tNm=J.tNm||{};J.lNm=J.lNm||{};
- R.forEach(r=>{J.tOn[r.id]=r.t;if(r.hasL)J.lvlOn[r.id]=r.l;if(r.name&&r.name!==r.def){J.tNm[r.id]=r.name;if(r.hasL)J.lNm[r.id]=r.name}else{delete J.tNm[r.id];delete J.lNm[r.id]}});
- J.tOrd=R.map(r=>r.id);J.lOrd=R.filter(r=>r.hasL).map(r=>r.id);
- lvlMinSave(R.filter(r=>r.hasL),min);
-}
 function todaySave(items){const J=state.j,R=readRows('#tdl');R.forEach(r=>{J.tOn[r.id]=r.on});J.tOrd=R.map(r=>r.id);saveNames(R,'tNm')}
 function jTile(tile,lbl){jEnsure();const d=new Date(),t=fd(d),du=state.j.habits.filter(h=>jSched(h,d)),dn=du.filter(h=>h.days[t]).length;return tile(lbl||('✅ '+esc(state.j.names.h)),du.length?`${dn} / ${du.length}`:'لا عادات اليوم',du.length?dn/du.length*100:0,du.length>0&&dn===du.length,"showView('habits')",'bg-violet-400')}
 function jSettings(){
- jEnsure();const J=state.j,ord=J.order.slice(),nmv={},tItems=todayItems(),lItems=lvlList();
+ jEnsure();const J=state.j,ord=J.order.slice(),nmv={},tItems=todayItems();
  Object.keys(JNAMES).forEach(k=>{nmv[k]=J.names[k]});
  const drawOrd=()=>{$('ord').innerHTML=ord.map((k,i)=>`<div class="flex items-center gap-1.5 my-1"><input class="fi" data-k="${k}" value="${esc(nmv[k])}" style="margin:0;flex:1;min-width:0;padding:5px 8px"><button type="button" data-o="${i}" ${i?'':'disabled'} class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs disabled:opacity-35">↑</button><button type="button" data-o="${i}" data-d="1" ${i<ord.length-1?'':'disabled'} class="px-2.5 py-1 bg-gray-800 rounded-lg text-xs disabled:opacity-35">↓</button></div>`).join('')};
  const opts=(L,v)=>L.map(x=>`<option value="${esc(x[0])}" ${x[0]===v?'selected':''}>${esc(x[1])}</option>`).join('');
  jForm({inline:true,title:'⚙️ الإعدادات',fields:[],
  html:`<style>#dsg>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsg>summary::-webkit-details-marker{display:none}#dsg .dsa{transition:transform .2s;color:#22d3ee}#dsg[open] .dsa{transform:rotate(180deg)}#dsg[open]>summary{margin-bottom:8px}</style><details id="dsg" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">🎨 التصميم</span><span class="dsa">▼</span></summary><label class="fl">اسم التطبيق<input class="fi" id="f_app" value="${esc(J.app)}"></label><label class="fl">اسمك<input class="fi" id="f_user" value="${esc(J.user)}"></label><div class="grid grid-cols-2 gap-2"><label class="fl">الخط<select class="fi" id="f_hf">${opts(HFONTS,J.hf)}</select></label><label class="fl">الحجم<select class="fi" id="f_hs">${opts(HSIZES,String(J.hs))}</select></label></div><label class="fl">الآية الأولى (فاضي = بدون)<textarea class="fi" id="f_slogan" rows="2">${esc(J.slogan||'')}</textarea></label><label class="fl">الآية التانية (فاضي = بدون)<textarea class="fi" id="f_slogan2" rows="2">${esc(J.slogan2||'')}</textarea></label></details>
 <div class="fl">📑 الأقسام (الاسم والترتيب في الرئيسية)</div><div id="ord"></div>
-<div class="fl mt-3">🏆 الليفل</div><div class="grid grid-cols-2 gap-2"><label class="fl">أقل أيام عامة (١–٧)<input class="fi" id="f_lmin" type="number" min="1" max="7" value="${minDays()}"></label><label class="fl">الليفل الحالي (عدّله لو الحساب غلط)<input class="fi" id="f_llvl" type="number" min="1" value="${lvlInfo().level}"></label></div>
-${unifiedHTML(tItems,lItems)}
+${todayChecklistHTML(tItems)}
 <div class="fl mt-3">نسخة احتياطية وتيليجرام</div>`,
  extra:[{id:'tg',label:'تيليجرام',fn:()=>{jClose();jTgForm()}},{id:'exp',label:'تصدير',fn:()=>exportData()},{id:'imp',label:'استيراد',fn:()=>$('import-file').click()}],
  init(){drawOrd();$('ord').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.o,j=b.dataset.d?i+1:i-1;[ord[i],ord[j]]=[ord[j],ord[i]];drawOrd()};$('ord').oninput=e=>{const k=e.target.dataset.k;if(k)nmv[k]=e.target.value}},
  ok:()=>{const g=id=>(($('f_'+id)||{}).value||'').trim();
   Object.keys(JNAMES).forEach(k=>{J.names[k]=(nmv[k]||'').trim()||JNAMES[k]});J.order=ord;
-  unifiedSave(parseFloat(g('lmin'))||0);lvlSetLevel(parseFloat(g('llvl'))||0);
+  todaySave(tItems);
   J.user=g('user')||J.user;J.app=g('app')||APPDEF;J.hf=g('hf')||'Amiri';J.hs=+g('hs')||32;J.slogan=g('slogan');J.slogan2=g('slogan2');
   save();renderHome();renderToday()}});
 }
@@ -832,17 +737,18 @@ function jNoteForm(id){
 
 /* ===== المراجعة الأسبوعية ===== */
 let jwOff=0;
+const WK_TARGET=5;
 const wsOf=o=>{const d=wkStart(new Date());d.setDate(d.getDate()+o*7);return d};
 const jwKey=()=>fd(wsOf(jwOff));
 function weekAll(ws,cur){
- const days=[...Array(7)].map((_,i)=>{const d=new Date(ws);d.setDate(ws.getDate()+i);return d}),keys=days.map(fd),end=keys[6],J=state.j,MD=minDays(ws),out=[];
- lvlList().forEach(it=>{
+ const days=[...Array(7)].map((_,i)=>{const d=new Date(ws);d.setDate(ws.getDate()+i);return d}),keys=days.map(fd),end=keys[6],J=state.j,out=[];
+ trackList().forEach(it=>{
   if(it.h||it.f){const o=it.h||it.f,dd=o.days||{},first=firstKey(dd);if(!cur&&(!first||first>end))return;
-   const need=it.h?Math.min(itemMin(it.id,ws),days.filter(d=>jSched(o,d)).length):itemMin(it.id,ws);if(!need)return;
-   out.push({name:it.label,cnt:keys.filter(k=>dd[k]).length,need,on:lvlOn(it)})}
+   const need=it.h?Math.min(WK_TARGET,days.filter(d=>jSched(o,d)).length):WK_TARGET;if(!need)return;
+   out.push({name:it.label,cnt:keys.filter(k=>dd[k]).length,need,on:it.def})}
   else{let first=null;if(it.id==='w')first=firstKey(state.history);else if(it.id==='az')first=firstKey(J.az&&J.az.c);else if(it.id==='du')first=firstKey(J.duc);else first=firstKey(state.habits.calories);
    if(!cur&&(!first||first>end))return;
-   out.push({name:it.label,cnt:keys.filter(k=>dayDone(it.id,k)).length,need:itemMin(it.id,ws),on:lvlOn(it)})}});
+   out.push({name:it.label,cnt:keys.filter(k=>dayDone(it.id,k)).length,need:WK_TARGET,on:it.def})}});
  return out.filter(i=>i.on||i.cnt>0)}
 function jhTabs(a){const b=(k,l,go)=>`<button onclick="showView('${go}')" class="flex-1 py-2 rounded-xl text-xs font-bold ${a===k?'bg-violet-600 text-white':'text-gray-300'}">${l}</button>`;return `<div class="flex gap-1 p-1 rounded-2xl cb border border-violet-500/40">${b('h','✅ العادات','habits')}${b('w','📊 المراجعة الأسبوعية','weekly')}</div>`}
 function weekBanner(){
@@ -1143,7 +1049,7 @@ function importData(e){
    for(const id in (j.media||{}))await mPut(id,d2b(j.media[id].d));
    if(mine){
     jEnsure();const J=state.j,o=data.order||[];
-    ['groups','habits','focus','blocks','pt','ptc','ptd','rec','sleep','az','du','duc','tOn','lvlOn','lvlMin','lvlMinH','lvlL','lvlStart','tOrd','lOrd','tNm','lNm','jr','esc','bl','filter','user','app','hf','hs','slogan','slogan2','notes','wr','pr'].forEach(k=>{if(data[k]!==undefined)J[k]=data[k]});
+    ['groups','habits','focus','blocks','pt','ptc','ptd','rec','sleep','az','du','duc','tOn','tOrd','tNm','jr','esc','bl','filter','user','app','hf','hs','slogan','slogan2','notes','wr','pr'].forEach(k=>{if(data[k]!==undefined)J[k]=data[k]});
     if(data.names)['h','p','r','j'].forEach(k=>{if(data.names[k])J.names[k]=data.names[k]});
     J.order=['w','c'].concat(o.filter(k=>'hpjrnk'.includes(k)));
     if(data.tg){if(data.tg.token&&!tgTok())localStorage.setItem('tg_token',data.tg.token);if(data.tg.chat&&!tgChat())localStorage.setItem('tg_chat',data.tg.chat);J.tgAuto=!!data.tg.auto}
@@ -1171,7 +1077,7 @@ renderBackupStatus();autoBackup();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoBackup()});
 
 /* --- تحديث تلقائي: لو فيه نسخة أحدث على السيرفر يتحمّل لوحده (البيانات محفوظة ومش بتتأثر) --- */
-const APP_BUILD='2026-11-25-9';
+const APP_BUILD='2026-11-25-10';
 (function(){
  let busy=false;
  async function chkUpdate(){
