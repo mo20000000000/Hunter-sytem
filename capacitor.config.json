@@ -1,0 +1,8 @@
+{
+  "appId": "com.mostafa.bosla",
+  "appName": "بوصلة",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b0f14"
+  }
+}
