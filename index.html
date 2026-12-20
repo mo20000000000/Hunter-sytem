@@ -743,6 +743,17 @@ async function ntTest(){
   say(al?'المنبّه الأصلي مش موجود في النسخة دي، فاتبعت إشعار عادي بعد ٥ ثواني.':'هيجيلك تنبيه بعد ٥ ثواني. اقفل التطبيق لو عايز تجرّبه وهو مقفول.');
  }catch(e){say('حصل خطأ في الجدولة: '+String((e&&e.message)||e))}
 }
+function visSettingsHTML(J){
+ const nm=k=>`${HC[k][0]} ${esc((J.names&&J.names[k])||JNAMES[k])}`;
+ const G=[
+  ['الأقسام الرئيسية',['w','c','h','j','r','n','k'].map(k=>[k,nm(k)])],
+  ['كروت الرئيسية',[['today','📍 كارت «النهارده»'],['backup','☁️ كارت النسخ الاحتياطي'],['wk','📊 المراجعة الأسبوعية (التبويب والتنبيه)']]],
+  ['جوه العادات',[['fc','🎯 هنشتغل على'],['sl','🌙 تراكينج النوم']]],
+  ['جوه التعافي',[['az','📿 الأذكار'],['du','🤲 الأدعية'],['bl','🧠 المعتقدات']]]
+ ];
+ const row=x=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-v="${x[0]}" ${vis(x[0])?'checked':''} style="width:auto;margin:0"><span class="flex-1 break-words">${x[1]}</span></label>`;
+ return `<style>#dsv>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsv>summary::-webkit-details-marker{display:none}#dsv .dsa{transition:transform .2s;color:#22d3ee}#dsv[open] .dsa{transform:rotate(180deg)}#dsv[open]>summary{margin-bottom:8px}</style><details id="dsv" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">👁 إظهار وإخفاء</span><span class="dsa">▼</span></summary><div class="text-[11px] text-gray-500 mb-1">علّم على اللي عايز يظهر وشيل العلامة عن اللي مش عايزه. الإخفاء مش بيمسح بياناتك، ولما ترجّع العنصر بيرجع زي ما هو.</div>${G.map(g=>`<div class="fl mt-2">${g[0]}</div>${g[1].map(row).join('')}`).join('')}</details>`;
+}
 function ntSettingsHTML(J){
  const nat=!!NT(),offs=J.nOff||[];
  const rows=J.blocks.length?blkSorted().map(b=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-nb="${b.id}" onchange="ntOpts()" ${offs.includes(b.id)?'':'checked'} style="width:auto;margin:0"><span class="flex-1 break-words">${esc(b.name)}</span><span class="text-gray-500">${bLbl(b).s}</span></label>`).join(''):'<div class="text-[11px] text-gray-500">ضيف فترات من «العادات ← حسب اليوم» الأول.</div>';
