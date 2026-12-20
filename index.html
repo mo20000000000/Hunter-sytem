@@ -638,7 +638,7 @@ const hC=(kd,o,k,pad)=>{if(!o.t)return '';const n=(o.cnt&&o.cnt[k])||0,b="w-8 h-
 function jTog(id,k){hMark('h',id,k,'d')}
 function jMoveH(id,dir){const l=state.j.habits,i=l.findIndex(h=>h.id===id);if(i<0)return;let j=i+dir;while(j>=0&&j<l.length&&l[j].g!==l[i].g)j+=dir;if(j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];save();renderJ()}
 /* ===== تنبيهات الجدول (تطبيق الأندرويد / Capacitor) ===== */
-let _ntL=null,ntBusy=false,ntAgain=false,ntTm=null;
+let _ntL=null,ntBusy=false,ntAgain=false,ntTm=null,ntErr='',ntLastN=0;
 function NT(){
  if(_ntL)return _ntL;
  try{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()){_ntL=(C.Plugins&&C.Plugins.LocalNotifications)||C.registerPlugin('LocalNotifications');return _ntL}}catch(e){}
@@ -649,7 +649,7 @@ async function ntPerm(){
  try{
   let p=await L.checkPermissions();if(p.display!=='granted')p=await L.requestPermissions();
   if(p.display!=='granted')return false;
-  try{const x=await L.checkExactNotificationSetting();if(x&&x.exact_alarm==='denied')await L.changeExactNotificationSetting()}catch(e){}
+  try{const x=await L.checkExactNotificationSetting();if(x&&x.exact_alarm&&x.exact_alarm!=='granted')await L.changeExactNotificationSetting()}catch(e){}
   return true;
  }catch(e){return false}
 }
@@ -673,11 +673,27 @@ async function ntSchedule(){
     });
    }
    if(list.length)await L.schedule({notifications:list});
+   ntLastN=list.length;ntErr='';
   }
- }catch(e){console.log('nt',e)}
+ }catch(e){ntErr=String((e&&e.message)||e);console.log('nt',e)}
  ntBusy=false;if(ntAgain){ntAgain=false;ntSchedule()}
 }
 function ntKick(){if(!window.Capacitor)return;clearTimeout(ntTm);ntTm=setTimeout(ntSchedule,4000)}
+async function ntCheck(){
+ const m=$('ntmsg'),L=NT(),J=state.j,say=t=>{if(m)m.innerHTML=t},o=[];
+ if(!L){say('التنبيهات بتشتغل في تطبيق الأندرويد بس.');return}
+ say('جارٍ الفحص...');
+ try{const p=await L.checkPermissions();o.push('إذن الإشعارات: <b>'+p.display+'</b>')}catch(e){o.push('إذن الإشعارات: تعذّر الفحص')}
+ try{const x=await L.checkExactNotificationSetting();o.push('المنبهات الدقيقة: <b>'+(x&&x.exact_alarm)+'</b>')}catch(e){o.push('المنبهات الدقيقة: مش متاحة في النسخة دي')}
+ o.push('التنبيهات في الإعدادات: <b>'+(J.nOn?'شغالة':'مقفولة (علّم الخانة واضغط حفظ)')+'</b>');
+ try{const p=await L.getPending(),n=(p.notifications||[]).filter(x=>x.id!==999999);o.push('تنبيهات مجدولة: <b>'+n.length+'</b>');
+  const ts=n.map(x=>x.schedule&&x.schedule.at?new Date(x.schedule.at).getTime():0).filter(Boolean).sort((a,b)=>a-b);
+  if(ts.length)o.push('أقرب تنبيه: <b>'+new Date(ts[0]).toLocaleString('ar-EG')+'</b>')}catch(e){o.push('تعذّر قراءة المجدول')}
+ o.push('آخر خطأ: '+(ntErr||'مفيش'));
+ say(o.join('<br>'));
+}
+async function ntRefresh(){const m=$('ntmsg');if(m)m.textContent='جارٍ التحديث...';await ntPerm();await ntSchedule();await ntCheck()}
+async function ntExact(){const L=NT();if(!L)return;try{await L.changeExactNotificationSetting()}catch(e){const m=$('ntmsg');if(m)m.textContent='افتح إعدادات الموبايل ← التطبيقات ← التطبيق ← المنبهات والتذكيرات، وفعّلها.'}}
 async function ntTest(){
  const m=$('ntmsg'),L=NT(),say=t=>{if(m)m.textContent=t};
  if(!L){say('التنبيهات بتشتغل في تطبيق الأندرويد بس.');return}
@@ -699,7 +715,7 @@ function visSettingsHTML(J){
 function ntSettingsHTML(J){
  const nat=!!NT(),offs=J.nOff||[];
  const rows=J.blocks.length?blkSorted().map(b=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-nb="${b.id}" ${offs.includes(b.id)?'':'checked'} style="width:auto;margin:0"><span class="flex-1 break-words">${esc(b.name)}</span><span class="text-gray-500">${bLbl(b).s}</span></label>`).join(''):'<div class="text-[11px] text-gray-500">ضيف فترات من «العادات ← حسب اليوم» الأول.</div>';
- return `<style>#dsn>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsn>summary::-webkit-details-marker{display:none}#dsn .dsa{transition:transform .2s;color:#22d3ee}#dsn[open] .dsa{transform:rotate(180deg)}#dsn[open]>summary{margin-bottom:8px}</style><details id="dsn" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">🔔 التنبيهات</span><span class="dsa">▼</span></summary>${nat?'':'<div class="text-[11px] text-amber-300 mb-2">التنبيهات بتشتغل في تطبيق الأندرويد بس، مش في المتصفح.</div>'}<label class="flex items-center gap-2 text-xs text-gray-200 py-1"><input type="checkbox" id="f_nOn" ${J.nOn?'checked':''} style="width:auto;margin:0"><span>فعّل تنبيه عند بداية كل فترة</span></label><label class="fl">قبل بداية الفترة بـ (دقايق، ٠ = على وقت البداية)<input class="fi" type="number" id="f_nLead" min="0" max="120" value="${+J.nLead||0}"></label><div class="fl mt-2">الفترات اللي هتنبّهك</div>${rows}<div class="text-[11px] text-gray-500 mt-1">التنبيه بيكتب لك عادات الفترة. الفترات المربوطة بالصلوات بتتحسب من مواقيت النهارده، فممكن تتأخر أو تتقدم دقايق بسيطة في الأيام الجاية، وبتتصلح كل ما تفتح التطبيق.</div><button type="button" onclick="ntTest()" class="mt-2 px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔔 جرّب تنبيه بعد ٥ ثواني</button><div id="ntmsg" class="text-[11px] text-gray-400 mt-1"></div></details>`;
+ return `<style>#dsn>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsn>summary::-webkit-details-marker{display:none}#dsn .dsa{transition:transform .2s;color:#22d3ee}#dsn[open] .dsa{transform:rotate(180deg)}#dsn[open]>summary{margin-bottom:8px}</style><details id="dsn" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">🔔 التنبيهات</span><span class="dsa">▼</span></summary>${nat?'':'<div class="text-[11px] text-amber-300 mb-2">التنبيهات بتشتغل في تطبيق الأندرويد بس، مش في المتصفح.</div>'}<label class="flex items-center gap-2 text-xs text-gray-200 py-1"><input type="checkbox" id="f_nOn" ${J.nOn?'checked':''} style="width:auto;margin:0"><span>فعّل تنبيه عند بداية كل فترة</span></label><label class="fl">قبل بداية الفترة بـ (دقايق، ٠ = على وقت البداية)<input class="fi" type="number" id="f_nLead" min="0" max="120" value="${+J.nLead||0}"></label><div class="fl mt-2">الفترات اللي هتنبّهك</div>${rows}<div class="text-[11px] text-gray-500 mt-1">التنبيه بيكتب لك عادات الفترة. الفترات المربوطة بالصلوات بتتحسب من مواقيت النهارده، فممكن تتأخر أو تتقدم دقايق بسيطة في الأيام الجاية، وبتتصلح كل ما تفتح التطبيق.</div><div class="flex flex-wrap gap-2 mt-2"><button type="button" onclick="ntTest()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔔 جرّب تنبيه بعد ٥ ثواني</button><button type="button" onclick="ntCheck()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔍 فحص التنبيهات</button><button type="button" onclick="ntRefresh()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔄 حدّث دلوقتي</button><button type="button" onclick="ntExact()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">⏰ السماح بالمنبهات الدقيقة</button></div><div id="ntmsg" class="text-[11px] text-gray-400 mt-1"></div></details>`;
 }
 setTimeout(ntKick,2500);setTimeout(()=>{try{ptRefresh()}catch(e){}},2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ntKick()});
