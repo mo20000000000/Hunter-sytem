@@ -647,7 +647,13 @@ function NT(){
 let _naP=null;
 function NA(){
  if(_naP)return _naP;
- try{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()&&C.registerPlugin){_naP=C.registerPlugin('BoslaAlarm');return _naP}}catch(e){}
+ try{
+  const C=window.Capacitor;
+  if(C&&C.isNativePlatform&&C.isNativePlatform()){
+   if(C.Plugins&&C.Plugins.BoslaAlarm){_naP=C.Plugins.BoslaAlarm;return _naP}
+   if(typeof C.registerPlugin==='function'){_naP=C.registerPlugin('BoslaAlarm');return _naP}
+  }
+ }catch(e){}
  return null;
 }
 async function ntPerm(){
