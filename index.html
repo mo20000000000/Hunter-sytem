@@ -644,6 +644,12 @@ function NT(){
  try{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()){_ntL=(C.Plugins&&C.Plugins.LocalNotifications)||C.registerPlugin('LocalNotifications');return _ntL}}catch(e){}
  return null;
 }
+let _naP=null;
+function NA(){
+ if(_naP)return _naP;
+ try{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()&&C.registerPlugin){_naP=C.registerPlugin('BoslaAlarm');return _naP}}catch(e){}
+ return null;
+}
 async function ntPerm(){
  const L=NT();if(!L)return false;
  try{
@@ -653,15 +659,19 @@ async function ntPerm(){
   return true;
  }catch(e){return false}
 }
-async function ntChannel(L){try{await L.createChannel({id:'blocks',name:'فترات الجدول',description:'تنبيه عند بداية كل فترة',importance:5,visibility:1,vibration:true})}catch(e){}}
+async function ntChannel(L){
+ try{await L.createChannel({id:'blocks',name:'فترات الجدول',description:'تنبيه عند بداية كل فترة',importance:5,visibility:1,vibration:true})}catch(e){}
+}
+const ntCh=()=>'blocks';
 async function ntSchedule(){
  const L=NT(),J=state.j;if(!L||!J)return;
  if(ntBusy){ntAgain=true;return}ntBusy=true;
  try{
+  const A=NA(),al=J.nType==='alarm';
   const p=await L.getPending();if(p&&p.notifications&&p.notifications.length)await L.cancel({notifications:p.notifications});
+  if(!J.nOn||!al){if(A){try{await A.cancelAll()}catch(e){}}}
   if(J.nOn){
-   await ntChannel(L);
-   const lead=Math.max(0,Math.min(120,+J.nLead||0)),off=J.nOff||[],list=[],now=Date.now();let id=1;
+   const lead=Math.max(0,Math.min(120,+J.nLead||0)),off=J.nOff||[],items=[],now=Date.now();let id=1;
    for(let d=0;d<14;d++){
     const day=new Date();day.setDate(day.getDate()+d);
     J.blocks.forEach(b=>{
@@ -669,18 +679,40 @@ async function ntSchedule(){
      const at=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,toMin(bt(b).s)-lead,0);
      if(at.getTime()<=now+5000)return;
      const hs=J.habits.filter(h=>h.b===b.id&&jSched(h,day));
-     list.push({id:id++,title:'⏱ '+b.name+(lead?' بعد '+lead+' د':''),body:hs.length?'عاداتك: '+hs.slice(0,5).map(h=>h.name).join('، '):'بدأت فترة «'+b.name+'»',schedule:{at,allowWhileIdle:true},channelId:'blocks'});
+     items.push({id:id++,at,title:(al?'⏰ ':'⏱ ')+b.name+(lead?' بعد '+lead+' د':''),body:hs.length?'عاداتك: '+hs.slice(0,5).map(h=>h.name).join('، '):'بدأت فترة «'+b.name+'»'});
     });
    }
-   if(list.length)await L.schedule({notifications:list});
-   ntLastN=list.length;ntErr='';
+   let done=false;
+   if(al){
+    try{
+     if(!A)throw new Error('الجزء الأصلي للمنبّه مش موجود في النسخة دي');
+     await A.schedule({alarms:items.map(x=>({id:x.id,at:x.at.getTime(),title:x.title,body:x.body}))});
+     done=true;ntLastN=items.length;ntErr='';
+    }catch(e){ntErr='المنبّه الأصلي مش شغّال ('+String((e&&e.message)||e)+') فاتحوّل لإشعار عادي'}
+   }
+   if(!done&&items.length){
+    await ntChannel(L);
+    await L.schedule({notifications:items.map(x=>({id:x.id,title:x.title,body:x.body,schedule:{at:x.at,allowWhileIdle:true},channelId:'blocks'}))});
+    ntLastN=items.length;if(!al)ntErr='';
+   }
   }
  }catch(e){ntErr=String((e&&e.message)||e);console.log('nt',e)}
  ntBusy=false;if(ntAgain){ntAgain=false;ntSchedule()}
 }
 function ntKick(){if(!window.Capacitor)return;clearTimeout(ntTm);ntTm=setTimeout(ntSchedule,4000)}
+async function ntToggle(on){
+ const J=state.j,m=$('ntmsg'),say=t=>{if(m)m.textContent=t};
+ J.nOn=!!on;J.nLead=Math.max(0,Math.min(120,+(($('f_nLead')||{}).value)||0));save();
+ if(!NT()){say('التنبيهات بتشتغل في تطبيق الأندرويد بس.');return}
+ if(!on){await ntSchedule();say('التنبيهات اتقفلت.');return}
+ say('جارٍ التفعيل...');
+ const ok=await ntPerm();
+ if(!ok)say('لازم تسمح بالإشعارات (من الرسالة اللي بتظهر أو من إعدادات الموبايل).');
+ await ntSchedule();await ntCheck();
+}
+function ntOpts(){const J=state.j;J.nType=(($('f_nType')||{}).value)==='alarm'?'alarm':'notif';J.nLead=Math.max(0,Math.min(120,+(($('f_nLead')||{}).value)||0));J.nOff=[...document.querySelectorAll('#dsn input[data-nb]')].filter(c=>!c.checked).map(c=>c.dataset.nb);save();if(J.nOn)ntSchedule()}
 async function ntCheck(){
- const m=$('ntmsg'),L=NT(),J=state.j,say=t=>{if(m)m.innerHTML=t},o=[];
+ const m=$('ntmsg'),L=NT(),A=NA(),J=state.j,say=t=>{if(m)m.innerHTML=t},o=[];
  if(!L){say('التنبيهات بتشتغل في تطبيق الأندرويد بس.');return}
  say('جارٍ الفحص...');
  try{const p=await L.checkPermissions();o.push('إذن الإشعارات: <b>'+p.display+'</b>')}catch(e){o.push('إذن الإشعارات: تعذّر الفحص')}
@@ -689,33 +721,32 @@ async function ntCheck(){
  try{const p=await L.getPending(),n=(p.notifications||[]).filter(x=>x.id!==999999);o.push('تنبيهات مجدولة: <b>'+n.length+'</b>');
   const ts=n.map(x=>x.schedule&&x.schedule.at?new Date(x.schedule.at).getTime():0).filter(Boolean).sort((a,b)=>a-b);
   if(ts.length)o.push('أقرب تنبيه: <b>'+new Date(ts[0]).toLocaleString('ar-EG')+'</b>')}catch(e){o.push('تعذّر قراءة المجدول')}
+ o.push('نوع التنبيه: <b>'+(J.nType==='alarm'?'منبّه':'إشعار')+'</b>');
+ if(A){try{const r=await A.list(),x=await A.canExact();o.push('المنبّه الأصلي: <b>'+r.count+'</b> مجدول'+(r.next?' | أقرب: <b>'+new Date(r.next).toLocaleString('ar-EG')+'</b>':'')+' | دقيق: <b>'+(x.ok?'أيوه':'لأ')+'</b>')}catch(e){o.push('المنبّه الأصلي: مش موجود في النسخة دي')}}
  o.push('آخر خطأ: '+(ntErr||'مفيش'));
  say(o.join('<br>'));
 }
 async function ntRefresh(){const m=$('ntmsg');if(m)m.textContent='جارٍ التحديث...';await ntPerm();await ntSchedule();await ntCheck()}
-async function ntExact(){const L=NT();if(!L)return;try{await L.changeExactNotificationSetting()}catch(e){const m=$('ntmsg');if(m)m.textContent='افتح إعدادات الموبايل ← التطبيقات ← التطبيق ← المنبهات والتذكيرات، وفعّلها.'}}
+async function ntExact(){const L=NT(),A=NA();if(!L)return;try{if(A)await A.openExactSettings();else await L.changeExactNotificationSetting()}catch(e){const m=$('ntmsg');if(m)m.textContent='افتح إعدادات الموبايل ← التطبيقات ← التطبيق ← المنبهات والتذكيرات، وفعّلها.'}}
 async function ntTest(){
- const m=$('ntmsg'),L=NT(),say=t=>{if(m)m.textContent=t};
+ const m=$('ntmsg'),L=NT(),A=NA(),J=state.j,say=t=>{if(m)m.textContent=t},al=J.nType==='alarm';
  if(!L){say('التنبيهات بتشتغل في تطبيق الأندرويد بس.');return}
  say('جارٍ الطلب...');
  if(!(await ntPerm())){say('التنبيهات مش مسموحة. فعّلها من إعدادات الموبايل ← التطبيقات ← التطبيق ← الإشعارات.');return}
- try{await ntChannel(L);await L.schedule({notifications:[{id:999999,title:'🔔 تجربة التنبيه',body:'التنبيهات شغالة تمام ✅',schedule:{at:new Date(Date.now()+5000),allowWhileIdle:true},channelId:'blocks'}]});say('هيجيلك تنبيه بعد ٥ ثواني. اقفل التطبيق لو عايز تجرّبه وهو مقفول.')}catch(e){say('حصل خطأ في الجدولة.')}
-}
-function visSettingsHTML(J){
- const nm=k=>`${HC[k][0]} ${esc((J.names&&J.names[k])||JNAMES[k])}`;
- const G=[
-  ['الأقسام الرئيسية',['w','c','h','j','r','n','k'].map(k=>[k,nm(k)])],
-  ['كروت الرئيسية',[['today','📍 كارت «النهارده»'],['backup','☁️ كارت النسخ الاحتياطي'],['wk','📊 المراجعة الأسبوعية (التبويب والتنبيه)']]],
-  ['جوه العادات',[['fc','🎯 هنشتغل على'],['sl','🌙 تراكينج النوم']]],
-  ['جوه التعافي',[['az','📿 الأذكار'],['du','🤲 الأدعية'],['bl','🧠 المعتقدات']]]
- ];
- const row=x=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-v="${x[0]}" ${vis(x[0])?'checked':''} style="width:auto;margin:0"><span class="flex-1 break-words">${x[1]}</span></label>`;
- return `<style>#dsv>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsv>summary::-webkit-details-marker{display:none}#dsv .dsa{transition:transform .2s;color:#22d3ee}#dsv[open] .dsa{transform:rotate(180deg)}#dsv[open]>summary{margin-bottom:8px}</style><details id="dsv" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">👁 إظهار وإخفاء</span><span class="dsa">▼</span></summary><div class="text-[11px] text-gray-500 mb-1">علّم على اللي عايز يظهر وشيل العلامة عن اللي مش عايزه. الإخفاء مش بيمسح بياناتك، ولما ترجّع العنصر بيرجع زي ما هو.</div>${G.map(g=>`<div class="fl mt-2">${g[0]}</div>${g[1].map(row).join('')}`).join('')}</details>`;
+ try{
+  if(al&&A){
+   await A.add({id:999999,at:Date.now()+5000,title:'⏰ تجربة المنبّه',body:'المنبّه شغّال تمام ✅'});
+   say('هيرن المنبّه بعد ٥ ثواني. جرّب تقفل الشاشة.');return;
+  }
+  await ntChannel(L);
+  await L.schedule({notifications:[{id:999999,title:'🔔 تجربة التنبيه',body:'التنبيهات شغالة تمام ✅',schedule:{at:new Date(Date.now()+5000),allowWhileIdle:true},channelId:'blocks'}]});
+  say(al?'المنبّه الأصلي مش موجود في النسخة دي، فاتبعت إشعار عادي بعد ٥ ثواني.':'هيجيلك تنبيه بعد ٥ ثواني. اقفل التطبيق لو عايز تجرّبه وهو مقفول.');
+ }catch(e){say('حصل خطأ في الجدولة: '+String((e&&e.message)||e))}
 }
 function ntSettingsHTML(J){
  const nat=!!NT(),offs=J.nOff||[];
- const rows=J.blocks.length?blkSorted().map(b=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-nb="${b.id}" ${offs.includes(b.id)?'':'checked'} style="width:auto;margin:0"><span class="flex-1 break-words">${esc(b.name)}</span><span class="text-gray-500">${bLbl(b).s}</span></label>`).join(''):'<div class="text-[11px] text-gray-500">ضيف فترات من «العادات ← حسب اليوم» الأول.</div>';
- return `<style>#dsn>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsn>summary::-webkit-details-marker{display:none}#dsn .dsa{transition:transform .2s;color:#22d3ee}#dsn[open] .dsa{transform:rotate(180deg)}#dsn[open]>summary{margin-bottom:8px}</style><details id="dsn" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">🔔 التنبيهات</span><span class="dsa">▼</span></summary>${nat?'':'<div class="text-[11px] text-amber-300 mb-2">التنبيهات بتشتغل في تطبيق الأندرويد بس، مش في المتصفح.</div>'}<label class="flex items-center gap-2 text-xs text-gray-200 py-1"><input type="checkbox" id="f_nOn" ${J.nOn?'checked':''} style="width:auto;margin:0"><span>فعّل تنبيه عند بداية كل فترة</span></label><label class="fl">قبل بداية الفترة بـ (دقايق، ٠ = على وقت البداية)<input class="fi" type="number" id="f_nLead" min="0" max="120" value="${+J.nLead||0}"></label><div class="fl mt-2">الفترات اللي هتنبّهك</div>${rows}<div class="text-[11px] text-gray-500 mt-1">التنبيه بيكتب لك عادات الفترة. الفترات المربوطة بالصلوات بتتحسب من مواقيت النهارده، فممكن تتأخر أو تتقدم دقايق بسيطة في الأيام الجاية، وبتتصلح كل ما تفتح التطبيق.</div><div class="flex flex-wrap gap-2 mt-2"><button type="button" onclick="ntTest()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔔 جرّب تنبيه بعد ٥ ثواني</button><button type="button" onclick="ntCheck()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔍 فحص التنبيهات</button><button type="button" onclick="ntRefresh()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔄 حدّث دلوقتي</button><button type="button" onclick="ntExact()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">⏰ السماح بالمنبهات الدقيقة</button></div><div id="ntmsg" class="text-[11px] text-gray-400 mt-1"></div></details>`;
+ const rows=J.blocks.length?blkSorted().map(b=>`<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-nb="${b.id}" onchange="ntOpts()" ${offs.includes(b.id)?'':'checked'} style="width:auto;margin:0"><span class="flex-1 break-words">${esc(b.name)}</span><span class="text-gray-500">${bLbl(b).s}</span></label>`).join(''):'<div class="text-[11px] text-gray-500">ضيف فترات من «العادات ← حسب اليوم» الأول.</div>';
+ return `<style>#dsn>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:10px 12px;border:1px solid #1f2937;border-radius:12px;background:rgba(17,24,39,.5)}#dsn>summary::-webkit-details-marker{display:none}#dsn .dsa{transition:transform .2s;color:#22d3ee}#dsn[open] .dsa{transform:rotate(180deg)}#dsn[open]>summary{margin-bottom:8px}</style><details id="dsn" class="mb-3"><summary><span class="text-sm font-bold text-cyan-300">🔔 التنبيهات</span><span class="dsa">▼</span></summary>${nat?'':'<div class="text-[11px] text-amber-300 mb-2">التنبيهات بتشتغل في تطبيق الأندرويد بس، مش في المتصفح.</div>'}<label class="flex items-center gap-2 text-xs text-gray-200 py-1"><input type="checkbox" id="f_nOn" onchange="ntToggle(this.checked)" ${J.nOn?'checked':''} style="width:auto;margin:0"><span>فعّل تنبيه عند بداية كل فترة</span></label><label class="fl">نوع التنبيه<select class="fi" id="f_nType" onchange="ntOpts()"><option value="notif" ${J.nType!=='alarm'?'selected':''}>🔔 إشعار عادي</option><option value="alarm" ${J.nType==='alarm'?'selected':''}>⏰ منبّه حقيقي (دقيق، بنغمة عالية)</option></select></label><label class="fl">قبل بداية الفترة بـ (دقايق، ٠ = على وقت البداية)<input class="fi" type="number" id="f_nLead" min="0" max="120" onchange="ntOpts()" value="${+J.nLead||0}"></label><div class="fl mt-2">الفترات اللي هتنبّهك</div>${rows}<div class="text-[11px] text-gray-500 mt-1">التنبيه بيكتب لك عادات الفترة. الفترات المربوطة بالصلوات بتتحسب من مواقيت النهارده، فممكن تتأخر أو تتقدم دقايق بسيطة في الأيام الجاية، وبتتصلح كل ما تفتح التطبيق.</div><div class="flex flex-wrap gap-2 mt-2"><button type="button" onclick="ntTest()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔔 جرّب تنبيه بعد ٥ ثواني</button><button type="button" onclick="ntCheck()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔍 فحص التنبيهات</button><button type="button" onclick="ntRefresh()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">🔄 حدّث دلوقتي</button><button type="button" onclick="ntExact()" class="px-3 py-2 rounded-xl text-xs bg-gray-900 border border-gray-700 text-gray-200">⏰ السماح بالمنبهات الدقيقة</button></div><div id="ntmsg" class="text-[11px] text-gray-400 mt-1"></div></details>`;
 }
 setTimeout(ntKick,2500);setTimeout(()=>{try{ptRefresh()}catch(e){}},2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ntKick()});
