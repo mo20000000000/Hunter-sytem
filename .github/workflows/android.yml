@@ -34,9 +34,358 @@ jobs:
       - name: Sync
         run: npx cap sync android
 
-      - name: Add permissions to manifest
+      - name: Add permissions and receivers to manifest
         run: |
-          sed -i 's|<application|<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/><uses-permission android:name="android.permission.USE_EXACT_ALARM"/><application|' android/app/src/main/AndroidManifest.xml
+          python3 - <<'PYEOF'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf8').read()
+          names = ['POST_NOTIFICATIONS', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'USE_FULL_SCREEN_INTENT', 'VIBRATE', 'WAKE_LOCK']
+          perms = ''.join('<uses-permission android:name="android.permission.%s"/>' % n for n in names)
+          recv = ('<receiver android:name=".AlarmReceiver" android:exported="false"/>'
+                  '<receiver android:name=".BootReceiver" android:exported="true"><intent-filter>'
+                  '<action android:name="android.intent.action.BOOT_COMPLETED"/>'
+                  '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>'
+                  '<action android:name="android.intent.action.TIME_SET"/>'
+                  '<action android:name="android.intent.action.TIMEZONE_CHANGED"/>'
+                  '</intent-filter></receiver>')
+          s = s.replace('<application', perms + '<application', 1)
+          s = s.replace('</application>', recv + '</application>', 1)
+          open(p, 'w', encoding='utf8').write(s)
+          PYEOF
+
+      - name: Add alarm sound
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          cp alarm.wav android/app/src/main/res/raw/alarm.wav
+
+      - name: Add native alarm code
+        run: |
+          D=android/app/src/main/java/com/mostafa/bosla
+          mkdir -p $D
+          cat > $D/AlarmPlugin.java <<'JAVAEOF'
+          package com.mostafa.bosla;
+
+          import android.app.AlarmManager;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.AudioAttributes;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.Settings;
+
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          @CapacitorPlugin(name = "BoslaAlarm")
+          public class AlarmPlugin extends Plugin {
+
+              static final String CH = "bosla_alarm_v1";
+              static final String PREFS = "bosla_alarms";
+
+              static void ensureChannel(Context c) {
+                  if (Build.VERSION.SDK_INT < 26) return;
+                  NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm.getNotificationChannel(CH) != null) return;
+                  NotificationChannel ch = new NotificationChannel(CH, "منبّه الفترات", NotificationManager.IMPORTANCE_HIGH);
+                  ch.setDescription("منبّه بنغمة عالية عند بداية الفترة");
+                  AudioAttributes aa = new AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_ALARM)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .build();
+                  Uri u = Uri.parse("android.resource://" + c.getPackageName() + "/raw/alarm");
+                  ch.setSound(u, aa);
+                  ch.enableVibration(true);
+                  ch.setVibrationPattern(new long[]{0, 600, 300, 600, 300, 600});
+                  ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+                  nm.createNotificationChannel(ch);
+              }
+
+              static PendingIntent pi(Context c, int id, String t, String b) {
+                  Intent i = new Intent(c, AlarmReceiver.class);
+                  i.setAction("bosla.alarm." + id);
+                  i.putExtra("id", id);
+                  i.putExtra("title", t);
+                  i.putExtra("body", b);
+                  return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              }
+
+              static void setOne(Context c, int id, long at, String title, String body) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  PendingIntent op = pi(c, id, title, body);
+                  Intent li = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+                  PendingIntent show = null;
+                  if (li != null) {
+                      show = PendingIntent.getActivity(c, 0, li, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  }
+                  try {
+                      am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), op);
+                  } catch (SecurityException e) {
+                      try {
+                          am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, op);
+                      } catch (Exception e2) {
+                          am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, op);
+                      }
+                  }
+              }
+
+              static JSONArray load(Context c) {
+                  try {
+                      String s = c.getSharedPreferences(PREFS, 0).getString("list", "[]");
+                      return new JSONArray(s);
+                  } catch (Exception e) {
+                      return new JSONArray();
+                  }
+              }
+
+              static void save(Context c, JSONArray a) {
+                  c.getSharedPreferences(PREFS, 0).edit().putString("list", a.toString()).apply();
+              }
+
+              static void cancelStored(Context c) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  JSONArray a = load(c);
+                  for (int i = 0; i < a.length(); i++) {
+                      try {
+                          JSONObject o = a.getJSONObject(i);
+                          am.cancel(pi(c, o.getInt("id"), "", ""));
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  save(c, new JSONArray());
+              }
+
+              static void rescheduleFromStore(Context c) {
+                  JSONArray a = load(c);
+                  long now = System.currentTimeMillis();
+                  JSONArray keep = new JSONArray();
+                  for (int i = 0; i < a.length(); i++) {
+                      try {
+                          JSONObject o = a.getJSONObject(i);
+                          long at = o.getLong("at");
+                          if (at <= now) continue;
+                          setOne(c, o.getInt("id"), at, o.optString("title", ""), o.optString("body", ""));
+                          keep.put(o);
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  save(c, keep);
+              }
+
+              @PluginMethod
+              public void schedule(PluginCall call) {
+                  try {
+                      Context c = getContext();
+                      cancelStored(c);
+                      JSArray arr = call.getArray("alarms");
+                      JSONArray store = new JSONArray();
+                      long now = System.currentTimeMillis();
+                      if (arr != null) {
+                          for (int i = 0; i < arr.length(); i++) {
+                              JSONObject o = arr.getJSONObject(i);
+                              long at = o.getLong("at");
+                              if (at <= now + 1000) continue;
+                              setOne(c, o.getInt("id"), at, o.optString("title", ""), o.optString("body", ""));
+                              store.put(o);
+                          }
+                      }
+                      save(c, store);
+                      JSObject r = new JSObject();
+                      r.put("count", store.length());
+                      call.resolve(r);
+                  } catch (Exception e) {
+                      call.reject(String.valueOf(e.getMessage()));
+                  }
+              }
+
+              @PluginMethod
+              public void add(PluginCall call) {
+                  try {
+                      Context c = getContext();
+                      int id = call.getInt("id", 999999);
+                      long at = call.getLong("at", 0L);
+                      String title = call.getString("title", "");
+                      String body = call.getString("body", "");
+                      setOne(c, id, at, title, body);
+                      JSONArray a = load(c);
+                      JSONObject o = new JSONObject();
+                      o.put("id", id);
+                      o.put("at", at);
+                      o.put("title", title);
+                      o.put("body", body);
+                      a.put(o);
+                      save(c, a);
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject(String.valueOf(e.getMessage()));
+                  }
+              }
+
+              @PluginMethod
+              public void cancelAll(PluginCall call) {
+                  cancelStored(getContext());
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void list(PluginCall call) {
+                  JSONArray a = load(getContext());
+                  long now = System.currentTimeMillis();
+                  long next = 0;
+                  int n = 0;
+                  for (int i = 0; i < a.length(); i++) {
+                      try {
+                          long at = a.getJSONObject(i).getLong("at");
+                          if (at > now) {
+                              n++;
+                              if (next == 0 || at < next) next = at;
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  JSObject r = new JSObject();
+                  r.put("count", n);
+                  r.put("next", next);
+                  call.resolve(r);
+              }
+
+              @PluginMethod
+              public void canExact(PluginCall call) {
+                  AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+                  boolean ok = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+                  JSObject r = new JSObject();
+                  r.put("ok", ok);
+                  call.resolve(r);
+              }
+
+              @PluginMethod
+              public void openExactSettings(PluginCall call) {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 31) {
+                          Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                  Uri.parse("package:" + getContext().getPackageName()));
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          getContext().startActivity(i);
+                      }
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject(String.valueOf(e.getMessage()));
+                  }
+              }
+          }
+          JAVAEOF
+          cat > $D/AlarmReceiver.java <<'JAVAEOF'
+          package com.mostafa.bosla;
+
+          import android.app.Notification;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          import androidx.core.app.NotificationCompat;
+          import androidx.core.app.NotificationManagerCompat;
+
+          public class AlarmReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent in) {
+                  try {
+                      int id = in.getIntExtra("id", 0);
+                      String title = in.getStringExtra("title");
+                      String body = in.getStringExtra("body");
+                      AlarmPlugin.ensureChannel(c);
+
+                      Intent open = new Intent(c, MainActivity.class);
+                      open.putExtra("alarm", true);
+                      open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                      PendingIntent pi = PendingIntent.getActivity(c, id, open,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+                      NotificationCompat.Builder b = new NotificationCompat.Builder(c, AlarmPlugin.CH)
+                              .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                              .setContentTitle(title == null ? "" : title)
+                              .setContentText(body == null ? "" : body)
+                              .setStyle(new NotificationCompat.BigTextStyle().bigText(body == null ? "" : body))
+                              .setPriority(NotificationCompat.PRIORITY_MAX)
+                              .setCategory(NotificationCompat.CATEGORY_ALARM)
+                              .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                              .setAutoCancel(true)
+                              .setContentIntent(pi)
+                              .setFullScreenIntent(pi, true)
+                              .setTimeoutAfter(60000);
+
+                      Notification n = b.build();
+                      n.flags |= Notification.FLAG_INSISTENT;
+                      NotificationManagerCompat.from(c).notify(100000 + id, n);
+                  } catch (SecurityException ignored) {
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          JAVAEOF
+          cat > $D/BootReceiver.java <<'JAVAEOF'
+          package com.mostafa.bosla;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          public class BootReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context c, Intent in) {
+                  try {
+                      AlarmPlugin.rescheduleFromStore(c);
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          JAVAEOF
+          cat > $D/MainActivity.java <<'JAVAEOF'
+          package com.mostafa.bosla;
+
+          import android.content.Intent;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(AlarmPlugin.class);
+                  super.onCreate(savedInstanceState);
+                  wake(getIntent());
+              }
+
+              @Override
+              protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  wake(intent);
+              }
+
+              private void wake(Intent i) {
+                  if (i != null && i.getBooleanExtra("alarm", false)) {
+                      if (Build.VERSION.SDK_INT >= 27) {
+                          setShowWhenLocked(true);
+                          setTurnScreenOn(true);
+                      } else {
+                          getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                                  | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+                      }
+                  }
+              }
+          }
+          JAVAEOF
 
       - name: Use fixed signing key
         run: |
