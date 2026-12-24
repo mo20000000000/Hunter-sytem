@@ -682,7 +682,7 @@ async function ntSchedule(){
     const day=new Date();day.setDate(day.getDate()+d);
     J.blocks.forEach(b=>{
      if(off.includes(b.id))return;
-     const at=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,toMin(bt(b).s)-lead,0);
+     const at=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,toMin(b.sp?prTD(b.sp,day):bt(b).s)-lead,0);
      if(at.getTime()<=now+5000)return;
      const hs=J.habits.filter(h=>h.b===b.id&&jSched(h,day));
      items.push({id:id++,at,title:(al?'⏰ ':'⏱ ')+b.name+(lead?' بعد '+lead+' د':''),body:hs.length?'عاداتك: '+hs.slice(0,5).map(h=>h.name).join('، '):'بدأت فترة «'+b.name+'»'});
@@ -784,7 +784,37 @@ function jGroupForm(gid){
 }
 
 /* --- الجدول --- */
-function ptRefresh(){const J=state.j;if(J&&J.ptc&&J.ptd!==today()){J.ptd=today();prFetch(J.ptc[0],J.ptc[1]).then(t=>{J.pt=t;save();if(jTab==='habits')renderJ()}).catch(()=>{})}}
+let _ptTry=0;
+async function prFill(J){
+ const c=J.ptc[0],k=J.ptc[1],now=new Date(),out={};
+ for(let i=0;i<2;i++){
+  const d=new Date(now.getFullYear(),now.getMonth()+i,1);
+  const r=await fetch('https://api.aladhan.com/v1/calendarByCity?city='+encodeURIComponent(c||'Cairo')+'&country='+encodeURIComponent(k||'Egypt')+'&method=5&month='+(d.getMonth()+1)+'&year='+d.getFullYear()),j=await r.json();
+  if(!j||!Array.isArray(j.data))throw 0;
+  j.data.forEach(x=>{
+   const g=x.date&&x.date.gregorian&&x.date.gregorian.date;if(!g||!x.timings)return;
+   const p=g.split('-'),t=x.timings,h=n=>String(t[n]).slice(0,5);
+   out[p[2]+'-'+p[1]+'-'+p[0]]={fajr:h('Fajr'),sunrise:h('Sunrise'),dhuhr:h('Dhuhr'),asr:h('Asr'),maghrib:h('Maghrib'),isha:h('Isha')};
+  });
+ }
+ return out;
+}
+function ptRefresh(){
+ const J=state.j;if(!J)return;
+ const t=today();
+ /* من غير نت: استخدم مواقيت النهارده المحفوظة من آخر مرة اتصلت فيها */
+ if(J.ptm&&J.ptm[t]&&J.ptManual!==t&&JSON.stringify(J.pt)!==JSON.stringify(J.ptm[t])){J.pt=J.ptm[t];save();if(jTab==='habits')renderJ()}
+ if(!J.ptc||!navigator.onLine)return;
+ const far=fd(new Date(Date.now()+20*864e5));
+ if(J.ptm&&J.ptm[far])return;
+ if(Date.now()-_ptTry<600000)return;
+ _ptTry=Date.now();
+ prFill(J).then(m=>{const keep={};Object.keys(m).forEach(k=>{if(k>=t)keep[k]=m[k]});J.ptm=keep;J.ptd=t;if(keep[t]&&J.ptManual!==t)J.pt=keep[t];save();if(jTab==='habits')renderJ()}).catch(()=>{
+  if(J.ptd!==t)prFetch(J.ptc[0],J.ptc[1]).then(x=>{J.ptd=t;if(J.ptManual!==t)J.pt=x;save();if(jTab==='habits')renderJ()}).catch(()=>{});
+ });
+}
+const prTD=(k,d)=>{const J=state.j,m=J&&J.ptm&&J.ptm[fd(d)];return (m&&m[k])||prT(k)};
+window.addEventListener('online',()=>{_ptTry=0;try{ptRefresh()}catch(e){}});
 /* --- تراكينج النوم: ميعاد ثابت بتغيّره وقت ما تحب --- */
 function slFor(k){const S=state.j.sleep||{},p=S.plan&&S.plan[k];if(p)return p;const h=S.h||[];let c=null;h.forEach(e=>{if(e.from<=k)c=e});return c}
 function slCur(){return slFor(fd(new Date()))}
@@ -874,30 +904,37 @@ function jSleepForm(){
 }
 function jBlockForm(bid){
  const J=state.j,b=J.blocks.find(x=>x.id===bid),po=PR.map(x=>[x[0],x[1]]);
+ const hrow=h=>{const o=J.blocks.find(x=>x.id===h.b&&(!b||x.id!==b.id));return `<label class="flex items-center gap-2 py-1.5 text-xs text-gray-200"><input type="checkbox" data-hb="${h.id}" ${b&&h.b===b.id?'checked':''} style="width:auto;margin:0"><span class="flex-1 break-words">${esc(h.name)}</span>${o?`<span class="text-[10px] text-gray-500">(في ${esc(o.name)})</span>`:''}</label>`};
  jForm({title:b?'تعديل الفترة':'فترة جديدة',fields:[
-  {id:'name',label:'هعمل إيه؟',type:'text',value:b?b.name:'',ph:'مثال: مذاكرة'},
-  {id:'sk',label:'تبدأ من',type:'sel',value:b&&b.sp?b.sp:'t',opts:[['t','وقت محدد']].concat(po)},
-  {id:'s',label:'وقت البداية (لو اخترت وقت محدد)',type:'time',value:b?b.s:'08:00'},
-  {id:'ek',label:'وتنتهي عند',type:'sel',value:b?(b.nx?'n':(b.ep||'t')):'t',opts:[['t','وقت محدد'],['n','الصلاة اللي بعدها']].concat(po)},
-  {id:'e',label:'وقت النهاية (لو اخترت وقت محدد)',type:'time',value:b?b.e:'10:00'},
-  {id:'g',label:'المجموعة (اختياري)',type:'sel',value:b?b.g:'',opts:[['','بدون مجموعة']].concat(J.groups.map(g=>[g.id,g.name]))}],
- html:'<div class="text-[11px] text-gray-500">لو اخترت صلاة، الوقت بيتحدد تلقائي من «🕌 المواقيت». مثلاً: تبدأ من الظهر وتنتهي عند العصر، أو صلاة واحدة وتنتهي عند «الصلاة اللي بعدها».</div>',
+  {id:'name',label:'اسم الفترة',type:'text',value:b?b.name:'',ph:'مثال: مذاكرة'},
+  {id:'sk',label:'من',type:'sel',value:b&&b.sp?b.sp:'t',opts:[['t','⏰ ساعة معينة']].concat(po)},
+  {id:'s',label:'الساعة',type:'time',value:b?b.s:'08:00'},
+  {id:'ek',label:'إلى',type:'sel',value:b?(b.nx?'n':(b.ep||'t')):'t',opts:[['t','⏰ ساعة معينة'],['n','الصلاة اللي بعدها']].concat(po)},
+  {id:'e',label:'الساعة',type:'time',value:b?b.e:'10:00'}],
+ html:`<div class="fl mt-1">العادات اللي في الفترة دي (اختياري)</div><div id="hbl">${J.habits.length?J.habits.map(hrow).join(''):'<div class="text-[11px] text-gray-500">لسه مفيش عادات. ضيفها من «عادة جديدة».</div>'}</div>`,
+ init(){
+  const sync=()=>[['sk','s'],['ek','e']].forEach(p=>{const sel=$('f_'+p[0]),tm=$('f_'+p[1]);if(sel&&tm)tm.closest('label').style.display=sel.value==='t'?'':'none'});
+  ['sk','ek'].forEach(k=>{$('f_'+k).onchange=sync});sync();
+ },
  ok:v=>{const m=$('jmsg');
   if(!v.name){$('f_name').focus();return false}
-  if(v.sk==='t'&&v.ek==='n'){m.textContent='اختار صلاة في «تبدأ من» عشان «الصلاة اللي بعدها» تشتغل';return false}
-  if(v.sk==='t'&&!v.s||v.ek==='t'&&!v.e){m.textContent='اكتب الوقت';return false}
-  if(v.sk==='t'&&v.ek==='t'&&v.s===v.e){m.textContent='اكتب وقت بداية ونهاية مختلفين';return false}
+  if(v.sk==='t'&&v.ek==='n'){m.textContent='اختار صلاة في «من» عشان «الصلاة اللي بعدها» تشتغل';return false}
+  if(v.sk==='t'&&!v.s||v.ek==='t'&&!v.e){m.textContent='اكتب الساعة';return false}
+  if(v.sk==='t'&&v.ek==='t'&&v.s===v.e){m.textContent='ساعة البداية والنهاية لازم يختلفوا';return false}
   if(v.sk!=='t'&&v.sk===v.ek){m.textContent='اختار صلاتين مختلفتين';return false}
-  const d={name:v.name,s:v.s||'00:00',e:v.e||'00:00',g:v.g,sp:v.sk==='t'?'':v.sk,ep:(v.ek==='t'||v.ek==='n')?'':v.ek,nx:v.ek==='n'};
-  if(b)Object.assign(b,d);else J.blocks.push(Object.assign({id:uid()},d));save();renderJ()},
+  const d={name:v.name,s:v.s||'00:00',e:v.e||'00:00',g:b?b.g:'',sp:v.sk==='t'?'':v.sk,ep:(v.ek==='t'||v.ek==='n')?'':v.ek,nx:v.ek==='n'};
+  let blk=b;if(b)Object.assign(b,d);else{blk=Object.assign({id:uid()},d);J.blocks.push(blk)}
+  document.querySelectorAll('#hbl input[data-hb]').forEach(c=>{const h=J.habits.find(x=>x.id===c.dataset.hb);if(!h)return;if(c.checked)h.b=blk.id;else if(h.b===blk.id)delete h.b});
+  save();renderJ()},
  del:b?()=>{J.habits.forEach(h=>{if(h.b===b.id)delete h.b});J.blocks=J.blocks.filter(x=>x!==b);save();renderJ()}:null});
 }
+
 function jPrayerForm(){
  const J=state.j;
  jForm({title:'🕌 مواقيت الصلاة',fields:PR.map(x=>({id:'p_'+x[0],label:x[1],type:'time',value:prT(x[0])})).concat([{id:'city',label:'المدينة (بالإنجليزي)',type:'text',ltr:1,value:J.ptc?J.ptc[0]:'Cairo'},{id:'ctry',label:'الدولة (بالإنجليزي)',type:'text',ltr:1,value:J.ptc?J.ptc[1]:'Egypt'}]),
  html:'<div class="text-[11px] text-gray-500">اضغط «تحديث تلقائي» وبعدها «حفظ»، وبعد كده المواقيت بتتحدث لوحدها كل يوم. أو اكتبها بإيدك.</div>',
  extra:[{id:'pf',label:'🌐 تحديث تلقائي',fn:async v=>{const m=$('jmsg');m.style.color='#9ca3af';m.textContent='جارٍ التحديث...';try{const t=await prFetch(v.city,v.ctry);PR.forEach(x=>{$('f_p_'+x[0]).value=t[x[0]]});m.textContent='تم، اضغط حفظ.'}catch(x){m.style.color='';m.textContent='تعذّر التحديث. اكتب المواقيت بإيدك.'}}}],
- ok:v=>{J.pt={};PR.forEach(x=>{if(v['p_'+x[0]])J.pt[x[0]]=v['p_'+x[0]]});J.ptc=[v.city||'Cairo',v.ctry||'Egypt'];J.ptd=today();save();renderJ()}});
+ ok:v=>{J.pt={};PR.forEach(x=>{if(v['p_'+x[0]])J.pt[x[0]]=v['p_'+x[0]]});J.ptc=[v.city||'Cairo',v.ctry||'Egypt'];J.ptd=today();J.ptManual=today();J.ptm={};save();_ptTry=0;renderJ()}});
 }
 
 let jNq='';
