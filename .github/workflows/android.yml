@@ -23,10 +23,50 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Copy web files
+      - name: Bundle web files for offline use
         run: |
           mkdir -p www
           cp index.html www/index.html
+          python3 - <<'PYEOF'
+          import re, os, urllib.request
+          UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
+          def get(u):
+              req = urllib.request.Request(u, headers={'User-Agent': UA})
+              return urllib.request.urlopen(req, timeout=60).read()
+          h = open('www/index.html', encoding='utf8').read()
+          tag = '<script src="https://cdn.tailwindcss.com"></script>'
+          if tag in h:
+              try:
+                  try:
+                      data = get('https://cdn.tailwindcss.com/3.4.17')
+                  except Exception:
+                      data = get('https://cdn.tailwindcss.com')
+                  open('www/tailwind.js', 'wb').write(data)
+                  h = h.replace(tag, '<script src="tailwind.js"></script>')
+                  print('tailwind bundled', len(data))
+              except Exception as e:
+                  print('WARNING tailwind not bundled:', e)
+          m = re.search(r'<link href="(https://fonts\.googleapis\.com/css2[^"]+)"[^>]*>', h)
+          if m:
+              try:
+                  css = get(m.group(1).replace('&amp;', '&')).decode('utf8')
+                  os.makedirs('www/fonts', exist_ok=True)
+                  n = [0]
+                  def fix(mm):
+                      n[0] += 1
+                      u = mm.group(1)
+                      ext = u.split('?')[0].split('.')[-1]
+                      name = 'f%d.%s' % (n[0], ext)
+                      open('www/fonts/' + name, 'wb').write(get(u))
+                      return 'url(fonts/%s)' % name
+                  css = re.sub(r'url\((https://[^)]+)\)', fix, css)
+                  open('www/fonts.css', 'w', encoding='utf8').write(css)
+                  h = h.replace(m.group(0), '<link rel="stylesheet" href="fonts.css">')
+                  print('fonts bundled', n[0])
+              except Exception as e:
+                  print('WARNING fonts not bundled:', e)
+          open('www/index.html', 'w', encoding='utf8').write(h)
+          PYEOF
 
       - name: Add Android platform
         run: npx cap add android
